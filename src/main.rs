@@ -16,6 +16,7 @@ struct Song {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 struct Music {
+    album_title: String,
     songs: Vec<Song>,
 }
 
@@ -64,18 +65,19 @@ fn main() -> Result<()> {
         }
     }
 
-    let html: String = ureq::get(&url).call()?.into_string()?;
-
     let mut songs: Vec<String> = Vec::new();
     let mut artists: Vec<String> = Vec::new();
-    let mut music = Music { songs: Vec::new() };
+    let mut album_title: String = String::new();
 
     if url.contains("tower.jp") {
+        let html: String = ureq::get(&url).call()?.into_string()?;
+
         {
             let fragment = Html::parse_fragment(&html);
             let selector = Selector::parse("div.product-title").unwrap();
 
-            println!("{}", get_title(fragment, selector));
+            album_title = get_title(fragment, selector);
+            println!("{}", album_title);
         }
 
         {
@@ -95,6 +97,11 @@ fn main() -> Result<()> {
             artists = get_texts(fragment, selector)
         }
 
+        let mut music = Music {
+            album_title: album_title,
+            songs: Vec::new(),
+        };
+
         for (track_number, track_title) in songs.iter().enumerate() {
             let song = Song {
                 track_number: track_number + 1,
@@ -109,10 +116,14 @@ fn main() -> Result<()> {
 
         save_json(&music_json_str)?;
     } else if url.contains("music-book.jp") {
+        let html: String = ureq::get(&url).call()?.into_string()?;
+
         {
             let fragment = Html::parse_fragment(&html);
             let selector = Selector::parse("span.title").unwrap();
-            println!("{}", get_title(fragment, selector));
+
+            album_title = get_title(fragment, selector);
+            println!("{}", album_title);
         }
 
         {
@@ -131,6 +142,11 @@ fn main() -> Result<()> {
 
             artists = get_texts(fragment, selector);
         }
+
+        let mut music = Music {
+            album_title: album_title,
+            songs: Vec::new(),
+        };
 
         for (track_number, artist_name) in artists.iter().enumerate() {
             let song = Song {
