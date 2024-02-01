@@ -147,7 +147,7 @@ fn scrape(url: &String) -> Result<Music> {
 
         music.album_title = album_title.clone();
     } else {
-        bail!("music-book.jp または tower.jp のurlを入力してください")
+        bail!("music-book.jp または tower.jp のurlを入力してください");
     }
 
     let music_json_str: String = serde_json::to_string_pretty(&music).unwrap();
@@ -163,17 +163,14 @@ fn get_flac_files(path: &String) -> Result<Vec<String>> {
 
     if let Ok(entries) = fs::read_dir(path) {
         for entry in entries {
-            if let Ok(entry) = entry {
-                let path = entry.path();
-                if path.is_file() {
-                    if path.extension().unwrap() == "flac" {
-                        // let filename = entry.file_name();
-                        // println!("{:?}", filename);
-                        files.push(path.to_string_lossy().into_owned());
-                    }
-                }
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if path.is_file() && path.extension().unwrap_or_default() == "flac" {
+                files.push(path.to_string_lossy().into_owned());
             }
         }
+    } else {
+        bail!("Failed to read directory!");
     }
 
     Ok(files)
@@ -192,6 +189,9 @@ fn main() -> Result<()> {
     }
 
     let music = scrape(&url)?;
+    if music.songs.len() == 0 {
+        bail!("No songs found!");
+    }
 
     let mut write_track_title = false;
     let mut write_artist_name = false;
