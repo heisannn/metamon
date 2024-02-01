@@ -1,9 +1,36 @@
 use anyhow::{bail, Result};
+use clap::{Parser, Subcommand};
+use lofty::{read_from_path, Accessor, TagExt, TaggedFileExt};
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
-use std::env;
+use std::fs;
 use std::fs::File;
 use std::io::prelude::*;
+
+#[derive(Parser, Debug)]
+#[command(author, version, about, long_about = None)]
+struct Cli {
+    #[arg(short, long)]
+    url: Option<String>,
+
+    #[arg(short, long)]
+    folder: Option<String>,
+
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Write Track Title
+    Title,
+    /// Write Artist Name
+    Artist,
+    /// Write Track Title and Artist Name
+    Both,
+    /// Just export songs.json
+    Json,
+}
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -51,20 +78,7 @@ fn save_json(str: &String) -> Result<()> {
     Ok(())
 }
 
-fn main() -> Result<()> {
-    let args: Vec<String> = env::args().collect();
-    let mut url = String::new();
-    match args.len() {
-        1 => {
-            println!("enter url: ");
-            std::io::stdin().read_line(&mut url).ok();
-            url = url.trim().to_string();
-        }
-        _ => {
-            url = args[1].clone();
-        }
-    }
-
+fn scrape(url: &String) -> Result<Music> {
     let mut songs: Vec<String> = Vec::new();
     let mut artists: Vec<String> = Vec::new();
     let mut album_title: String = String::new();
@@ -115,6 +129,8 @@ fn main() -> Result<()> {
         println!("{}", music_json_str);
 
         save_json(&music_json_str)?;
+
+        return Ok(music);
     } else if url.contains("music-book.jp") {
         let html: String = ureq::get(&url).call()?.into_string()?;
 
@@ -161,8 +177,100 @@ fn main() -> Result<()> {
         println!("{}", music_json_str);
 
         save_json(&music_json_str)?;
+
+        return Ok(music);
     } else {
         bail!("music-book.jp または tower.jp のurlを入力してください")
+    }
+}
+
+fn get_flac_files(path: &String) -> Result<Vec<String>> {
+    let mut files: Vec<String> = Vec::new();
+
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries {
+            if let Ok(entry) = entry {
+                let path = entry.path();
+                if path.is_file() {
+                    if path.extension().unwrap() == "flac" {
+                        // let filename = entry.file_name();
+                        // println!("{:?}", filename);
+                        files.push(path.to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(files)
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let mut url = String::new();
+    if let Some(album_url) = cli.url.as_deref() {
+        url = album_url.to_string();
+    } else {
+        print!("enter url: ");
+        let _ = std::io::stdout().flush();
+        std::io::stdin().read_line(&mut url).ok();
+        url = url.trim().to_string();
+    }
+
+    let music = scrape(&url)?;
+
+    let mut write_track_title = false;
+    let mut write_artist_name = false;
+
+    match &cli.command {
+        Commands::Title => {
+            write_track_title = true;
+            println!("write track title");
+        }
+        Commands::Artist => {
+            write_artist_name = true;
+            println!("write artist name");
+        }
+        Commands::Both => {
+            write_track_title = true;
+            write_artist_name = true;
+            println!("write track title and artist name");
+        }
+        _ => {
+            return Ok(());
+        }
+    }
+
+    let mut path = String::new();
+    if let Some(folder_path) = cli.folder.as_deref() {
+        path = folder_path.to_string();
+    } else {
+        print!("enter flac folder path: ");
+        let _ = std::io::stdout().flush();
+        std::io::stdin().read_line(&mut path).ok();
+        path = path.trim().replace('"', "").to_string();
+    }
+
+    let files = get_flac_files(&path)?;
+    for (idx, file) in files.iter().enumerate() {
+        print!("{} ... ", file);
+        let mut tagged_file = read_from_path(file)?;
+        let tag = match tagged_file.primary_tag_mut() {
+            Some(primary_tag) => primary_tag,
+            // If the "primary" tag doesn't exist, we just grab the
+            // first tag we can find. Realistically, a tag reader would likely
+            // iterate through the tags to find a suitable one.
+            None => tagged_file.first_tag_mut().expect("ERROR: No tags found!"),
+        };
+        if write_track_title {
+            tag.set_title(music.songs[idx].track_title.clone());
+        }
+        if write_artist_name {
+            tag.set_artist(music.songs[idx].artist_name.clone());
+        }
+        tag.save_to_path(file)
+            .expect("ERROR: Failed to write the tag!");
+        println!("ok!");
     }
 
     Ok(())
