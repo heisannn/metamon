@@ -7,6 +7,16 @@ use std::fs;
 use std::fs::File;
 use std::io::prelude::*;
 
+const SELECTOR_TOWER_TITLE: &str = "div.product-title";
+const SELECTOR_TOWER_SONGS: &str =
+    "li:nth-child(1) > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > div:nth-child(2)";
+const SELECTOR_TOWER_ARTISTS: &str =
+    "div:nth-child(1) > div:nth-child(2) > div:nth-child(2) > a:nth-child(1)";
+const SELECTOR_MUSICBOOK_TITLE: &str = "span.title";
+const SELECTOR_MUSICBOOK_SONGS: &str = "span.item-title";
+const SELECTOR_MUSICBOOK_ARTISTS: &str =
+    "li.list-item a.item-link div.item-wrapper div.item-content span.text-with-icon.mt-10.align-start.-medium span.text.text-black";
+
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Cli {
@@ -47,7 +57,7 @@ struct Music {
     songs: Vec<Song>,
 }
 
-fn get_title(fragment: Html, selector: Selector) -> String {
+fn get_title(fragment: &Html, selector: &Selector) -> String {
     fragment
         .select(&selector)
         .next()
@@ -59,7 +69,7 @@ fn get_title(fragment: Html, selector: Selector) -> String {
         .to_string()
 }
 
-fn get_texts(fragment: Html, selector: Selector) -> Vec<String> {
+fn get_texts(fragment: &Html, selector: &Selector) -> Vec<String> {
     let mut texts: Vec<String> = Vec::new();
     for element in fragment.select(&selector) {
         //print!("{}: ", song_count);
@@ -83,38 +93,24 @@ fn scrape(url: &String) -> Result<Music> {
     let mut artists: Vec<String> = Vec::new();
     let mut album_title: String = String::new();
 
+    let mut music = Music {
+        album_title: String::new(),
+        songs: Vec::new(),
+    };
+
     if url.contains("tower.jp") {
         let html: String = ureq::get(&url).call()?.into_string()?;
+        let fragment = Html::parse_fragment(&html);
 
-        {
-            let fragment = Html::parse_fragment(&html);
-            let selector = Selector::parse("div.product-title").unwrap();
+        let mut selector = Selector::parse(SELECTOR_TOWER_TITLE).unwrap();
+        album_title = get_title(&fragment, &selector);
+        println!("{}", album_title);
 
-            album_title = get_title(fragment, selector);
-            println!("{}", album_title);
-        }
+        selector = Selector::parse(SELECTOR_TOWER_SONGS).unwrap();
+        songs = get_texts(&fragment, &selector);
 
-        {
-            let fragment = Html::parse_fragment(&html);
-            let selector = Selector::parse("li:nth-child(1) > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > div:nth-child(2)").unwrap();
-
-            songs = get_texts(fragment, selector);
-        }
-
-        {
-            let fragment = Html::parse_fragment(&html);
-            let selector = Selector::parse(
-                "div:nth-child(1) > div:nth-child(2) > div:nth-child(2) > a:nth-child(1)",
-            )
-            .unwrap();
-
-            artists = get_texts(fragment, selector)
-        }
-
-        let mut music = Music {
-            album_title: album_title,
-            songs: Vec::new(),
-        };
+        selector = Selector::parse(SELECTOR_TOWER_ARTISTS).unwrap();
+        artists = get_texts(&fragment, &selector);
 
         for (track_number, track_title) in songs.iter().enumerate() {
             let song = Song {
@@ -125,44 +121,20 @@ fn scrape(url: &String) -> Result<Music> {
             music.songs.push(song);
         }
 
-        let music_json_str: String = serde_json::to_string_pretty(&music).unwrap();
-        println!("{}", music_json_str);
-
-        save_json(&music_json_str)?;
-
-        return Ok(music);
+        music.album_title = album_title.clone();
     } else if url.contains("music-book.jp") {
         let html: String = ureq::get(&url).call()?.into_string()?;
+        let fragment = Html::parse_fragment(&html);
 
-        {
-            let fragment = Html::parse_fragment(&html);
-            let selector = Selector::parse("span.title").unwrap();
+        let mut selector = Selector::parse(SELECTOR_MUSICBOOK_TITLE).unwrap();
+        album_title = get_title(&fragment, &selector);
+        println!("{}", album_title);
 
-            album_title = get_title(fragment, selector);
-            println!("{}", album_title);
-        }
+        selector = Selector::parse(SELECTOR_MUSICBOOK_SONGS).unwrap();
+        songs = get_texts(&fragment, &selector);
 
-        {
-            let fragment = Html::parse_fragment(&html);
-            let selector = Selector::parse("span.item-title").unwrap();
-
-            songs = get_texts(fragment, selector);
-        }
-
-        {
-            let fragment = Html::parse_fragment(&html);
-            let selector = Selector::parse(
-                "li.list-item a.item-link div.item-wrapper div.item-content span.text-with-icon.mt-10.align-start.-medium span.text.text-black",
-            )
-            .unwrap();
-
-            artists = get_texts(fragment, selector);
-        }
-
-        let mut music = Music {
-            album_title: album_title,
-            songs: Vec::new(),
-        };
+        let selector = Selector::parse(SELECTOR_MUSICBOOK_ARTISTS).unwrap();
+        artists = get_texts(&fragment, &selector);
 
         for (track_number, artist_name) in artists.iter().enumerate() {
             let song = Song {
@@ -173,15 +145,17 @@ fn scrape(url: &String) -> Result<Music> {
             music.songs.push(song);
         }
 
-        let music_json_str: String = serde_json::to_string_pretty(&music).unwrap();
-        println!("{}", music_json_str);
-
-        save_json(&music_json_str)?;
-
-        return Ok(music);
+        music.album_title = album_title.clone();
     } else {
         bail!("music-book.jp または tower.jp のurlを入力してください")
     }
+
+    let music_json_str: String = serde_json::to_string_pretty(&music).unwrap();
+    println!("{}", music_json_str);
+
+    save_json(&music_json_str)?;
+
+    Ok(music)
 }
 
 fn get_flac_files(path: &String) -> Result<Vec<String>> {
