@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::fs::File;
 use std::io::prelude::*;
+use std::path::PathBuf;
 
 const SELECTOR_TOWER_TITLE: &str = "div.product-title";
 const SELECTOR_TOWER_SONGS: &str =
@@ -40,6 +41,8 @@ enum Commands {
     Both,
     /// Just export songs.json
     Json,
+    /// Normalize filename by metadata
+    Rename,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -158,15 +161,15 @@ fn scrape(url: &str) -> Result<Music> {
     Ok(music)
 }
 
-fn get_flac_files(path: &String) -> Result<Vec<String>> {
-    let mut files: Vec<String> = Vec::new();
+fn get_flac_files(path: &String) -> Result<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = Vec::new();
 
     if let Ok(entries) = fs::read_dir(path) {
         for entry in entries {
             let entry = entry.unwrap();
             let path = entry.path();
             if path.is_file() && path.extension().unwrap_or_default() == "flac" {
-                files.push(path.to_string_lossy().into_owned());
+                files.push(path);
             }
         }
     } else {
@@ -178,23 +181,11 @@ fn get_flac_files(path: &String) -> Result<Vec<String>> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let mut url = String::new();
-    if let Some(album_url) = cli.url.as_deref() {
-        url = album_url.to_string();
-    } else {
-        print!("enter url: ");
-        let _ = std::io::stdout().flush();
-        std::io::stdin().read_line(&mut url).ok();
-        url = url.trim().to_string();
-    }
-
-    let music = scrape(&url)?;
-    if music.songs.is_empty() {
-        bail!("No songs found!");
-    }
 
     let mut write_track_title = false;
     let mut write_artist_name = false;
+    let mut auto_rename = false;
+    let mut export_json = false;
 
     match &cli.command {
         Commands::Title => {
@@ -210,9 +201,43 @@ fn main() -> Result<()> {
             write_artist_name = true;
             println!("write track title and artist name");
         }
+        Commands::Json => {
+            export_json = true;
+            println!("export json");
+        }
+        Commands::Rename => {
+            auto_rename = true;
+            println!("rename flac by metadata");
+        }
         _ => {
             return Ok(());
         }
+    }
+
+    let mut music = Music {
+        album_title: String::new(),
+        songs: Vec::new(),
+    };
+
+    if !auto_rename {
+        let mut url = String::new();
+        if let Some(album_url) = cli.url.as_deref() {
+            url = album_url.to_string();
+        } else {
+            print!("enter url: ");
+            let _ = std::io::stdout().flush();
+            std::io::stdin().read_line(&mut url).ok();
+            url = url.trim().to_string();
+        }
+
+        music = scrape(&url)?;
+        if music.songs.is_empty() {
+            bail!("No songs found!");
+        }
+    }
+
+    if export_json {
+        return Ok(());
     }
 
     let mut path = String::new();
@@ -227,7 +252,9 @@ fn main() -> Result<()> {
 
     let files = get_flac_files(&path)?;
     for (idx, file) in files.iter().enumerate() {
-        print!("{} ... ", file);
+        let filename = file.to_string_lossy().into_owned();
+
+        print!("{} ... ", filename);
         let mut tagged_file = read_from_path(file)?;
         let tag = match tagged_file.primary_tag_mut() {
             Some(primary_tag) => primary_tag,
@@ -236,14 +263,32 @@ fn main() -> Result<()> {
             // iterate through the tags to find a suitable one.
             None => tagged_file.first_tag_mut().expect("ERROR: No tags found!"),
         };
+
         if write_track_title {
             tag.set_title(music.songs[idx].track_title.clone());
         }
         if write_artist_name {
             tag.set_artist(music.songs[idx].artist_name.clone());
         }
-        tag.save_to_path(file)
-            .expect("ERROR: Failed to write the tag!");
+
+        if auto_rename {
+            let folder_name = file.parent().unwrap().to_string_lossy().into_owned();
+
+            let new_filename = format!(
+                "{}\\{}-{:0>2} {}.flac",
+                folder_name,
+                tag.disk().unwrap_or(1),
+                tag.track().unwrap_or_default(),
+                sanitize_filename::sanitize(tag.title().unwrap_or_default())
+            );
+            println!("{}", new_filename);
+
+            fs::rename(filename, new_filename)?;
+        } else {
+            tag.save_to_path(filename)
+                .expect("ERROR: Failed to write the tag!");
+        }
+
         println!("ok!");
     }
 
