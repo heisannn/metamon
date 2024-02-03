@@ -59,7 +59,7 @@ struct Music {
 
 fn get_title(fragment: &Html, selector: &Selector) -> String {
     fragment
-        .select(&selector)
+        .select(selector)
         .next()
         .unwrap()
         .text()
@@ -71,7 +71,7 @@ fn get_title(fragment: &Html, selector: &Selector) -> String {
 
 fn get_texts(fragment: &Html, selector: &Selector) -> Vec<String> {
     let mut texts: Vec<String> = Vec::new();
-    for element in fragment.select(&selector) {
+    for element in fragment.select(selector) {
         //print!("{}: ", song_count);
         for e in element.text() {
             //println!("{}", e.trim());
@@ -81,17 +81,17 @@ fn get_texts(fragment: &Html, selector: &Selector) -> Vec<String> {
     texts
 }
 
-fn save_json(str: &String) -> Result<()> {
+fn save_json(str: &str) -> Result<()> {
     let mut file = File::create("songs.json")?;
     file.write_all(str.as_bytes())?;
 
     Ok(())
 }
 
-fn scrape(url: &String) -> Result<Music> {
-    let mut songs: Vec<String> = Vec::new();
-    let mut artists: Vec<String> = Vec::new();
-    let mut album_title: String = String::new();
+fn scrape(url: &str) -> Result<Music> {
+    let songs: Vec<String>;
+    let artists: Vec<String>;
+    let album_title: String;
 
     let mut music = Music {
         album_title: String::new(),
@@ -99,7 +99,7 @@ fn scrape(url: &String) -> Result<Music> {
     };
 
     if url.contains("tower.jp") {
-        let html: String = ureq::get(&url).call()?.into_string()?;
+        let html: String = ureq::get(url).call()?.into_string()?;
         let fragment = Html::parse_fragment(&html);
 
         let mut selector = Selector::parse(SELECTOR_TOWER_TITLE).unwrap();
@@ -123,7 +123,7 @@ fn scrape(url: &String) -> Result<Music> {
 
         music.album_title = album_title.clone();
     } else if url.contains("music-book.jp") {
-        let html: String = ureq::get(&url).call()?.into_string()?;
+        let html: String = ureq::get(url).call()?.into_string()?;
         let fragment = Html::parse_fragment(&html);
 
         let mut selector = Selector::parse(SELECTOR_MUSICBOOK_TITLE).unwrap();
@@ -189,7 +189,7 @@ fn main() -> Result<()> {
     }
 
     let music = scrape(&url)?;
-    if music.songs.len() == 0 {
+    if music.songs.is_empty() {
         bail!("No songs found!");
     }
 
