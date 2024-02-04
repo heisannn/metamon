@@ -275,9 +275,9 @@ fn main() -> Result<()> {
             let folder_name = file.parent().unwrap().to_string_lossy().into_owned();
 
             let new_filename = format!(
-                "{}\\{}-{:0>2} {}.flac",
+                "{}\\{:0>2}. {}.flac",
                 folder_name,
-                tag.disk().unwrap_or(1),
+                //tag.disk().unwrap_or(1),
                 tag.track().unwrap_or_default(),
                 sanitize_filename::sanitize(tag.title().unwrap_or_default())
             );
